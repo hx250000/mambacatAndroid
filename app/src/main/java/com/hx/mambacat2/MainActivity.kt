@@ -16,11 +16,26 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import info.mqtt.android.service.MqttAndroidClient;
+import org.eclipse.paho.client.mqttv3.*;
+//import org.eclipse.paho.android.service.MqttAndroidClient
+//import org.eclipse.paho.client.mqttv3.IMqttActionListener
+//import org.eclipse.paho.client.mqttv3.IMqttToken
+//import org.eclipse.paho.client.mqttv3.MqttConnectOptions
+//import org.eclipse.paho.client.mqttv3.MqttMessage
 
 class MainActivity : AppCompatActivity() {
     private lateinit var speechRecognizer: SpeechRecognizer
+    private lateinit var mqttClient: MqttAndroidClient
+
+    private val MQTT_SERVER_URI = "tcp://broker.hivemq.com:1883"
+    private val MQTT_TOPIC = "esp32/audio"
+//    private val MQTT_USERNAME = "谁是梦限大"
+//    private val MQTT_PASSWORD = "00000712"
+
     private lateinit var textView: TextView
     private lateinit var button: Button
+
     private var partialText = StringBuilder()
 
     private var isListening = false            // 标记当前是否在识别
@@ -29,10 +44,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var statusText: TextView
 
     private val commandMap = mapOf(            // 指令到传输代码的映射
-        "曼波" to 1,
-        "曼巴" to 1,
-        "唱歌" to 2,
-        "停下" to 3
+        "哇" to 1,
+        "笑一个" to 2,
+        "曼波" to 3,
+        "哈基米" to 4,
+        "啊米诺斯" to 5,
+        "阿米诺斯" to 5,
+        "黑手" to 6
     )
 
     private val TAG="MainActivity"
@@ -44,7 +62,6 @@ class MainActivity : AppCompatActivity() {
 //        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this)
         textView=findViewById(R.id.textView)
         button=findViewById(R.id.button)
-
         statusText = findViewById(R.id.statusText)
 
 //        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -57,11 +74,13 @@ class MainActivity : AppCompatActivity() {
             insets
         }
         requestPermission()
+        initMqtt()
+
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        speechRecognizer.destroy()
+//        speechRecognizer.destroy()
     }
 
     private fun requestPermission() {
@@ -110,6 +129,14 @@ class MainActivity : AppCompatActivity() {
                 textView.text = result
                 finalText = result
                 Log.d(TAG,"text:"+result+", code:"+code)
+
+                if (code != -1) {
+                    sendMqttCommand(code)   // 自动发送给 ESP32
+                }
+                else {
+                    statusText.text="未识别到对应指令"
+                    Log.d(TAG,"未识别到对应指令")
+                }
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
@@ -169,6 +196,48 @@ class MainActivity : AppCompatActivity() {
             if (text.contains(key)) return value
         }
         return -1 // 没匹配到
+    }
+
+    private fun initMqtt() {
+        val clientId = "AndroidClient_" + System.currentTimeMillis()
+
+        mqttClient = MqttAndroidClient(
+            applicationContext,
+            MQTT_SERVER_URI,
+            clientId
+        )
+
+        val options = MqttConnectOptions().apply {
+            isAutomaticReconnect = true
+            isCleanSession = true
+//            userName = MQTT_USERNAME
+//            password = MQTT_PASSWORD.toCharArray()
+//            connectionTimeout = 10
+//            keepAliveInterval = 20
+        }
+
+        mqttClient.connect(options, null, object : IMqttActionListener {
+            override fun onSuccess(asyncActionToken: IMqttToken?) {
+                Log.d(TAG, "MQTT connected")
+            }
+
+            override fun onFailure(asyncActionToken: IMqttToken?, exception: Throwable?) {
+                Log.e(TAG, "MQTT connect failed", exception)
+            }
+        })
+    }
+
+    private fun sendMqttCommand(code: Int) {
+        if (!mqttClient.isConnected) {
+            Log.e(TAG, "MQTT not connected")
+            return
+        }
+
+        val message = MqttMessage(code.toString().toByteArray())
+        message.qos = 0
+
+        mqttClient.publish(MQTT_TOPIC, message)
+        Log.d(TAG, "MQTT sent: $code")
     }
 
 }
